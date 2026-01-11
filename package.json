@@ -1,0 +1,23 @@
+{
+  "name": "layar",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Cloudflare-based digital signage MVP",
+  "workspaces": [
+    "apps/*",
+    "workers/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev:dashboard": "npm run dev --workspace dashboard",
+    "dev:player": "npm run dev --workspace player",
+    "dev:worker": "npm run dev --workspace backend-worker",
+    "dev:mobile": "npm run start --workspace mobile",
+    "build": "npm run build --workspaces",
+    "fmt": "biome check .",
+    "lint": "biome lint ."
+  },
+  "devDependencies": {
+    "@biomejs/biome": "1.8.3"
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "name": "backend-worker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev src/index.ts --persist-to .wrangler/state",
+    "deploy": "wrangler deploy",
+    "test": "vitest"
+  },
+  "dependencies": {
+    "itty-router": "4.0.12",
+    "shared": "file:../../packages/shared"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "4.20240512.0",
+    "typescript": "5.4.5",
+    "vitest": "1.5.0"
+  }
+}

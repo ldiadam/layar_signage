@@ -1,0 +1,28 @@
+name = "layar-backend"
+main = "src/index.ts"
+compatibility_date = "2024-05-13"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "layar"
+database_id = "39bedeb4-e08b-479a-a04c-910c6693b68c"
+
+[[r2_buckets]]
+binding = "MEDIA_BUCKET"
+bucket_name = "layar-media"
+
+[[durable_objects.bindings]]
+name = "deviceCoordinator"
+class_name = "DeviceCoordinator"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = [ "DeviceCoordinator" ]
+
+
+[vars]
+JWT_SECRET = "development-secret"
+TOKEN_TTL_SECONDS = "86400"
+MAX_FILE_SIZE_BYTES = "52428800"
+ADMIN_SEED_TOKEN = "change-me"
+PUBLIC_BASE_URL = "https://layar-backend.rinaldiadam.workers.dev"

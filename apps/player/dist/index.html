@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Layar Player</title>
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <style>
+      :root {
+        color-scheme: dark;
+        font-family: "Inter", system-ui, sans-serif;
+        background: #00010a;
+      }
+
+      body {
+        margin: 0;
+        min-height: 100vh;
+        background: #00010a;
+        color: #e2e8f0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+
+      #player {
+        position: relative;
+        width: 100vw;
+        height: 100vh;
+        overflow: hidden;
+        background: #020617;
+      }
+
+      #stage {
+        position: absolute;
+        inset: 0;
+      }
+
+      #player img,
+      #player video {
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+        position: absolute;
+        inset: 0;
+        opacity: 0;
+        transition: opacity 0.8s ease;
+      }
+
+      #player img.active,
+      #player video.active {
+        opacity: 1;
+      }
+
+      #setup {
+        position: absolute;
+        inset: 0;
+        display: none;
+        align-items: center;
+        justify-content: center;
+        background: rgba(2, 6, 23, 0.92);
+      }
+
+      #setup.visible {
+        display: flex;
+      }
+
+      form {
+        display: grid;
+        gap: 1rem;
+        width: min(420px, 90vw);
+        padding: 2rem;
+        background: rgba(15, 23, 42, 0.9);
+        border-radius: 1rem;
+        border: 1px solid rgba(94, 234, 212, 0.1);
+      }
+
+      label {
+        display: grid;
+        gap: 0.35rem;
+        font-size: 0.95rem;
+      }
+
+      input {
+        padding: 0.75rem 1rem;
+        border-radius: 0.75rem;
+        border: 1px solid rgba(148, 163, 184, 0.4);
+        background: rgba(15, 23, 42, 0.6);
+        color: inherit;
+      }
+
+      button {
+        padding: 0.85rem 1.25rem;
+        border-radius: 999px;
+        border: none;
+        background: linear-gradient(135deg, #22d3ee, #818cf8);
+        color: #020617;
+        font-weight: 600;
+        cursor: pointer;
+      }
+
+      #status {
+        position: absolute;
+        bottom: 1rem;
+        left: 1rem;
+        display: inline-flex;
+        align-items: center;
+        gap: 0.5rem;
+        padding: 0.6rem 1rem;
+        border-radius: 999px;
+        background: rgba(15, 23, 42, 0.6);
+        font-size: 0.85rem;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="player">
+      <div id="status">Waiting for playlist…</div>
+      <div id="stage"></div>
+      <div id="setup" class="visible">
+        <form id="setup-form">
+          <h2 style="margin: 0 0 0.5rem 0">Configure device</h2>
+          <p style="margin: 0 0 0.5rem 0; opacity: 0.75">
+            Enter the API endpoint and credentials provided by your dashboard.
+          </p>
+          <label>
+            API base URL
+            <input type="url" id="apiBase" placeholder="https://api.yourdomain.com" required />
+          </label>
+          <label>
+            Media base URL (R2 public bucket or CDN)
+            <input type="url" id="mediaBase" placeholder="https://media.yourdomain.com" required />
+          </label>
+          <label>
+            Device ID
+            <input type="text" id="deviceId" placeholder="UUID" required />
+          </label>
+          <label>
+            Device token
+            <input type="password" id="deviceToken" placeholder="Secret token" required />
+          </label>
+          <button type="submit">Save & start</button>
+        </form>
+      </div>
+    </div>
+
+    <script>
+      const config = JSON.parse(localStorage.getItem("layar-device-config") || "null");
+      const setupEl = document.getElementById("setup");
+      const statusEl = document.getElementById("status");
+      const stageEl = document.getElementById("stage");
+
+      function setStatus(message) {
+        if (statusEl) statusEl.textContent = message;
+      }
+
+      if (config) {
+        document.getElementById("apiBase").value = config.apiBase;
+        document.getElementById("mediaBase").value = config.mediaBase;
+        document.getElementById("deviceId").value = config.deviceId;
+        document.getElementById("deviceToken").value = config.deviceToken;
+        setupEl.classList.remove("visible");
+        startPlayer(config);
+      }
+
+      document.getElementById("setup-form").addEventListener("submit", (event) => {
+        event.preventDefault();
+        const apiBase = document.getElementById("apiBase").value.trim();
+        const mediaBase = document.getElementById("mediaBase").value.trim();
+        const deviceId = document.getElementById("deviceId").value.trim();
+        const deviceToken = document.getElementById("deviceToken").value.trim();
+
+        const payload = { apiBase, mediaBase, deviceId, deviceToken };
+        localStorage.setItem("layar-device-config", JSON.stringify(payload));
+        setupEl.classList.remove("visible");
+        startPlayer(payload);
+      });
+
+      async function startPlayer({ apiBase, mediaBase, deviceId, deviceToken }) {
+        if (!navigator.onLine) {
+          setStatus("Offline mode: showing cached playlist");
+        }
+
+        try {
+          if ("serviceWorker" in navigator) {
+            await navigator.serviceWorker.register("/sw.js");
+          }
+        } catch (error) {
+          console.warn("Failed to register service worker", error);
+        }
+
+        const state = {
+          currentIndex: 0,
+          playlist: null,
+          mediaCache: new Map()
+        };
+
+        async function loadPlaylist() {
+          try {
+            const response = await fetch(`${apiBase}/devices/${deviceId}/playlist`, {
+              method: "GET",
+              headers: {
+                "x-device-token": deviceToken,
+                Accept: "application/json"
+              },
+              cache: "no-store"
+            });
+
+            if (!response.ok) {
+              throw new Error(`Failed to fetch playlist (${response.status})`);
+            }
+
+            const data = await response.json();
+            if (!data.playlist) {
+              setStatus("No active playlist for this device");
+              state.playlist = null;
+              if (stageEl) {
+                stageEl.replaceChildren();
+              }
+              return;
+            }
+
+            state.playlist = data.playlist;
+            state.mediaCache.clear();
+            if (stageEl) {
+              stageEl.replaceChildren();
+            }
+
+            const mediaEntries = Object.entries(data.media || {});
+            await Promise.all(
+              mediaEntries.map(async ([id, asset]) => {
+                const assetUrl = new URL(asset.id, mediaBase).toString();
+                state.mediaCache.set(id, { ...asset, url: assetUrl });
+                if ("caches" in window) {
+                  const cache = await caches.open("layar-media-cache");
+                  const cached = await cache.match(assetUrl);
+                  if (!cached) {
+                    const res = await fetch(assetUrl, { mode: "cors", cache: "no-cache" });
+                    if (res.ok) {
+                      await cache.put(assetUrl, res.clone());
+                    }
+                  }
+                }
+              })
+            );
+
+            setStatus(`Playlist loaded (${state.playlist.items.length} items)`);
+          } catch (error) {
+            console.error(error);
+            setStatus(`Error loading playlist: ${error.message}`);
+          }
+        }
+
+        function showSlides() {
+          if (!stageEl || !state.playlist || state.playlist.items.length === 0) {
+            return;
+          }
+
+          const item = state.playlist.items[state.currentIndex % state.playlist.items.length];
+          const media = state.mediaCache.get(item.mediaId);
+          if (!media) {
+            state.currentIndex++;
+            return;
+          }
+
+          while (stageEl.firstChild) {
+            const node = stageEl.firstChild;
+            if (node.tagName === "VIDEO") {
+              node.pause();
+              node.removeAttribute("src");
+              node.load();
+            }
+            stageEl.removeChild(node);
+          }
+
+          let element;
+          if (media.kind === "image") {
+            element = document.createElement("img");
+            element.src = media.url;
+          } else {
+            element = document.createElement("video");
+            element.src = media.url;
+            element.autoplay = true;
+            element.loop = false;
+            element.controls = false;
+            element.muted = true;
+            element.preload = "auto";
+            element.setAttribute("muted", "");
+            element.setAttribute("playsinline", "");
+            element.load();
+          }
+          element.dataset.asset = media.id;
+          stageEl.appendChild(element);
+
+          requestAnimationFrame(() => {
+            element.classList.add("active");
+            if (element.tagName === "VIDEO") {
+              element.currentTime = 0;
+              element.play().catch(() => {
+                console.warn("Autoplay blocked");
+              });
+            }
+          });
+
+          const duration =
+            item.durationSeconds ||
+            (element.tagName === "VIDEO" ? Math.ceil(element.duration || 10) : 10);
+
+          setTimeout(() => {
+            state.currentIndex = (state.currentIndex + 1) % state.playlist.items.length;
+            showSlides();
+          }, duration * 1000);
+        }
+
+        await loadPlaylist();
+        showSlides();
+
+        const resumeVideos = () => {
+          document.querySelectorAll("#player video").forEach((video) => {
+            video.muted = true;
+            video.setAttribute("muted", "");
+            video.play().catch(() => {});
+          });
+        };
+
+        document.addEventListener("click", resumeVideos, { once: true });
+        document.addEventListener("touchstart", resumeVideos, { once: true });
+
+        setInterval(loadPlaylist, 60_000);
+        setInterval(() => {
+          navigator.onLine ? setStatus("Online") : setStatus("Offline (cached)");
+        }, 10_000);
+
+        setInterval(async () => {
+          try {
+            await fetch(`${apiBase}/devices/heartbeat`, {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json"
+              },
+              body: JSON.stringify({ deviceId, authToken: deviceToken, playlistId: state.playlist?.id })
+            });
+          } catch (error) {
+            console.warn("Heartbeat failed", error);
+          }
+        }, 60_000);
+      }
+    </script>
+  </body>
+</html>

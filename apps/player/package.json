@@ -1,0 +1,12 @@
+{
+  "name": "player",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "wrangler pages dev ./public --port 3200",
+    "build": "rm -rf dist && mkdir -p dist && cp -R public/* dist"
+  },
+  "devDependencies": {
+    "wrangler": "3.53.1"
+  }
+}

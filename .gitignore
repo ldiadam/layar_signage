@@ -1,0 +1,9 @@
+node_modules
+.dist
+.next
+out
+build
+.tsbuildinfo
+.DS_Store
+wrangler.toml.local
+.env*
